@@ -1,9 +1,481 @@
-<!doctype html><html lang="es"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>MARA | Gestión de Seguros</title><style>*{box-sizing:border-box}body{font:15px system-ui;background:#f2f6fa;color:#18344e;margin:0}header{background:#003b70;color:white;padding:22px;text-align:center}h1{font-size:24px;margin:4px}main{max-width:960px;margin:auto;padding:16px}nav,.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}button,input,select,textarea{font:inherit;border:1px solid #c9d8e6;border-radius:8px;padding:10px}button{background:#003b70;color:white;cursor:pointer}button.alt{background:white;color:#003b70}input,select,textarea{background:white;max-width:100%}label{display:block;margin:10px 0 4px}.panel,article{background:white;border:1px solid #dce6ef;border-radius:12px;padding:16px;margin:12px 0}h2,h3{margin:0 0 12px}progress{width:100%;accent-color:#003b70}small{color:#58728a}footer{text-align:center;padding:20px;color:#58728a;font-size:12px;border-top:1px solid #dce6ef}.doc{display:flex;align-items:center;gap:8px;margin:8px 0}.doc span{flex:1}.doc select{max-width:145px}textarea{width:100%}#msg{white-space:pre-wrap}button:disabled{opacity:.5} @media(max-width:500px){nav button{flex:1}input{width:100%}}</style><header><h1>MARA | Gestión de Seguros</h1>Control de trámites · Seguros Monterrey</header><main><div id="auth" class="panel"><h3>Acceso privado</h3><div class="row"><input id="email" type="text" placeholder="Usuario" value="MARA" autocomplete="username"><input id="pass" type="password" placeholder="Contraseña" autocomplete="current-password"><button id="login">Entrar</button></div><p id="authmsg"></p></div><div id="app" hidden><div class="row"><small id="who"></small><button class="alt" id="logout">Cerrar sesión</button></div><nav><button data-tab="new">Nuevo trámite</button><button data-tab="active">Activos</button><button data-tab="catalog">Catálogo</button><button data-tab="history">Historial</button></nav><div id="msg" role="status"></div><section id="view"></section></div></main><footer><img src="./buho.png" onerror="this.style.display='none'" alt="Sello MARA Consultoría" style="display:block;width:32px;height:auto;margin:0 auto 6px">Desarrollado por MARA Consultoría © 2026</footer><script type="module">
-import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';import {getAuth,signInWithEmailAndPassword,onAuthStateChanged,signOut} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';import {getFirestore,doc,onSnapshot,runTransaction} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
-// REEMPLAZAR CON LA CONFIGURACIÓN DE TU PROYECTO FIREBASE
-const firebaseConfig = {apiKey:"AIzaSyDeKEH_yZ5Heo3bEVv3qnJK5CCd_7w0930",authDomain:"mara-seguros.firebaseapp.com",projectId:"mara-seguros",storageBucket:"mara-seguros.firebasestorage.app",messagingSenderId:"18691028743",appId:"1:18691028743:web:576342ae6c5dcaabbf77a2"};
-const $=id=>document.getElementById(id), esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])), uid=()=>crypto.randomUUID(), initial=()=>({types:['Reembolso','Programación de cirugía','Inclusión de asegurado','Cambio de contratante','Cancelación','Descobro','Corrección de datos','Rehabilitación de póliza'].map(n=>({id:uid(),n,docs:[]})),agents:['Gina','Liz'],cases:[]});let data=initial(),tab='active',ref,unsub,ready=false,filter='Todas',search='',editing=null;const states=['Recopilando documentos','Listo para enviar','Enviado','En aclaración','Concluido'];const opts=(arr,v)=>arr.map(x=>`<option ${x===v?'selected':''}>${esc(x)}</option>`).join('');let auth,db;function msg(t){$('msg').textContent=t}async function save(fn){if(!ready) return msg('Esperando conexión.');try{await runTransaction(db,async tx=>{let snap=await tx.get(ref),d=snap.exists()?snap.data():structuredClone(data);fn(d);tx.set(ref,d)});msg('Guardado');}catch(e){msg('No se guardó: '+e.message)}}
-try{const a=initializeApp(firebaseConfig);auth=getAuth(a);db=getFirestore(a);$('login').onclick=async()=>{try{if($('email').value.trim().toUpperCase()!=='MARA')throw new Error('Usuario incorrecto');await signInWithEmailAndPassword(auth,'maraconsultorias1@gmail.com',$('pass').value);$('pass').value=''}catch(e){$('authmsg').textContent=e.message}};$('logout').onclick=()=>signOut(auth);onAuthStateChanged(auth,u=>{if(unsub)unsub();ready=false;$('auth').hidden=!!u;$('app').hidden=!u;if(!u)return;if(u.uid!=='MNTbpdMQ3pPBjZLP7IbPtmgOajp1'){signOut(auth);return;}$('who').textContent='MARA';ref=doc(db,'users',u.uid);unsub=onSnapshot(ref,s=>{if(s.exists())data=s.data();ready=true;render()},e=>msg('Error de acceso: '+e.message))})}catch(e){$('authmsg').textContent='Configura Firebase antes de entrar.'}
-function pct(c){return c.docs.length?Math.round(c.docs.filter(d=>d.s!=='Pendiente').length/c.docs.length*100):0}function render(){let v=$('view');if(tab==='new'){if(v.querySelector('#create'))return;v.innerHTML=`<div class="panel"><h2>Nuevo trámite</h2><form id="create"><label>Cliente o referencia interna</label><input name="client" required><label>Póliza (opcional)</label><input name="policy"><label>Asesora</label><select name="agent">${opts(data.agents)}</select><label>Trámite</label><select name="type">${data.types.map(t=>`<option value="${t.id}">${esc(t.n)}</option>`)}</select><p><button>Crear expediente</button></p></form></div>`;v.querySelector('form').onsubmit=async e=>{e.preventDefault();let f=Object.fromEntries(new FormData(e.target)),t=data.types.find(t=>t.id===f.type);if(!t)return;let id=uid();await save(d=>d.cases.push({...f,id,title:t.n,state:states[0],docs:t.docs.map(x=>({...x,s:'Pendiente'})),note:'',date:new Date().toISOString()}));tab='active';editing=id;render()};return}if(tab==='catalog'){v.innerHTML=`<div class="panel"><h2>Catálogo de trámites</h2><div class="row"><input id="typename" placeholder="Nuevo tipo de trámite"><button data-act="typeadd">Agregar</button></div><p class="row"><input id="agentname" placeholder="Nueva asesora"><button data-act="agentadd">Agregar asesora</button></p></div>`+data.types.map(t=>`<article><h3>${esc(t.n)}</h3>${t.docs.map(d=>`<div class="doc"><span>${esc(d.n)}</span><button class="alt" data-act="rename" data-t="${t.id}" data-d="${d.id}">Editar</button><button class="alt" data-act="remove" data-t="${t.id}" data-d="${d.id}">Quitar</button></div>`).join('')}<button data-act="docadd" data-t="${t.id}">+ Requisito</button></article>`).join('');return}let cases=data.cases.filter(c=>(tab==='history')===(c.state==='Concluido')&&(filter==='Todas'||c.agent===filter)&&`${c.client} ${c.policy} ${c.title}`.toLowerCase().includes(search.toLowerCase()));v.innerHTML=`<div class="panel"><h2>${tab==='history'?'Historial':'Trámites activos'}</h2><p>${cases.length} expedientes · ${cases.filter(c=>pct(c)===100).length} con documentación completa</p><div class="row"><select id="filter">${opts(['Todas',...data.agents],filter)}</select><input id="search" placeholder="Buscar cliente o póliza" value="${esc(search)}"></div></div>`+cases.map(c=>`<article><h3>${esc(c.title)} · ${esc(c.agent)}</h3><p>${esc(c.client)} ${esc(c.policy)}</p><small>${esc(c.state)} · ${pct(c)}%</small><progress max="100" value="${pct(c)}"></progress><button class="alt" data-act="open" data-c="${c.id}">${editing===c.id?'Cerrar':'Abrir expediente'}</button>${editing===c.id?`<label>Estado</label><select data-state="${c.id}">${opts(states,c.state)}</select><h3 style="margin-top:16px">Documentación</h3>${c.docs.map(d=>`<div class="doc"><span>${esc(d.n)}</span><select data-case="${c.id}" data-doc="${d.id}">${opts(['Pendiente','Recibido','No aplica'],d.s)}</select></div>`).join('')}<div class="row"><button data-act="extra" data-c="${c.id}">+ Requisito</button><button class="alt" data-act="copy" data-c="${c.id}">Copiar pendientes</button></div><label>Observaciones</label><textarea id="note-${c.id}">${esc(c.note)}</textarea><button data-act="note" data-c="${c.id}">Guardar nota</button>`:''}</article>`).join('');$('filter').onchange=e=>{filter=e.target.value;render()};$('search').onchange=e=>{search=e.target.value;render()}}
-$('app').addEventListener('change',e=>{let x=e.target;if(x.dataset.state){let c=data.cases.find(c=>c.id===x.dataset.state);if(x.value==='Listo para enviar'&&pct(c)!==100){msg('Aún faltan requisitos o el catálogo está vacío.');render();return}save(d=>d.cases.find(c=>c.id===x.dataset.state).state=x.value)}if(x.dataset.doc)save(d=>d.cases.find(c=>c.id===x.dataset.case).docs.find(y=>y.id===x.dataset.doc).s=x.value)});$('app').addEventListener('click',async e=>{let b=e.target.closest('button');if(!b)return;if(b.dataset.tab){tab=b.dataset.tab;editing=null;$('view').innerHTML='';render();return}let {act,t,d,c}=b.dataset;if(!act)return;let cs=data.cases.find(x=>x.id===c);if(act==='open'){editing=editing===c?null:c;render()}if(act==='typeadd'||act==='agentadd'){let n=$(act==='typeadd'?'typename':'agentname').value.trim();if(n)save(x=>act==='typeadd'?x.types.push({id:uid(),n,docs:[]}):!x.agents.includes(n)&&x.agents.push(n))}if(act==='docadd'||act==='extra'){let n=prompt('Nombre del requisito');if(!n?.trim())return;let item={id:uid(),n:n.trim()},permanent=act==='docadd'||confirm('¿Agregar también al catálogo para futuros trámites?');save(x=>{if(permanent)x.types.find(y=>y.id===(t||cs.type)).docs.push(item);if(cs)x.cases.find(y=>y.id===c).docs.push({...item,s:'Pendiente'})})}if(act==='rename'){let n=prompt('Nuevo nombre',data.types.find(x=>x.id===t).docs.find(x=>x.id===d).n);if(n?.trim())save(x=>x.types.find(y=>y.id===t).docs.find(y=>y.id===d).n=n.trim())}if(act==='remove'&&confirm('¿Quitar de futuros trámites?'))save(x=>{let y=x.types.find(y=>y.id===t);y.docs=y.docs.filter(z=>z.id!==d)});if(act==='note'){let n=$('note-'+c).value;save(x=>x.cases.find(y=>y.id===c).note=n)}if(act==='copy'){let p=cs.docs.filter(x=>x.s==='Pendiente').map(x=>'• '+x.n);try{await navigator.clipboard.writeText('Documentación pendiente — '+cs.title+'\n'+(p.join('\n')||'Sin documentos pendientes registrados'));msg('Lista copiada')}catch{msg('Documentación pendiente:\n'+p.join('\n'))}}});
-</script></html>
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MARA | Gestión de Seguros</title>
+<style>
+*{box-sizing:border-box}
+:root{--blue:#073b66;--accent:#075b9c;--bg:#f3f6fa;--text:#19334d;--line:#dce6ef}
+body{font:15px system-ui,"Segoe UI",sans-serif;background:var(--bg);color:var(--text);margin:0}
+[hidden]{display:none!important}
+header{background:var(--blue);color:white;padding:24px max(24px,calc((100% - 1120px)/2));display:flex;align-items:center;justify-content:space-between;gap:16px}
+h1{font-size:25px;margin:0 0 4px;letter-spacing:-.6px}
+header small{color:#c9dced}
+main{max-width:1168px;margin:auto;padding:32px 24px;min-height:75vh}
+nav,.row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+nav{border-bottom:1px solid var(--line);padding-bottom:14px;margin:25px 0}
+button,input,select,textarea{font:inherit;border:1px solid #d2deea;border-radius:10px;padding:11px 15px}
+button{background:var(--accent);color:white;cursor:pointer;font-weight:600;border-color:transparent;transition:.15s}
+button:hover{filter:brightness(.93)}
+button.alt,nav button{background:white;color:#174a75;border:1px solid var(--line)}
+nav button.selected{background:#e0edf8;color:var(--blue);border-color:#b8d4eb}
+input,select,textarea{background:white;max-width:100%;color:inherit}
+input:focus,select:focus,textarea:focus{outline:2px solid #a7cce9}
+label{display:block;margin:14px 0 6px;font-weight:600}
+.panel,article{background:white;border:1px solid var(--line);border-radius:18px;padding:24px;margin:16px 0;box-shadow:0 4px 18px #18344e08}
+h2,h3{margin:0 0 12px;letter-spacing:-.4px}
+progress{width:100%;height:12px;accent-color:var(--accent);margin:12px 0}
+small{color:#58728a}
+footer{text-align:center;padding:25px;color:#58728a;font-size:11px;border-top:1px solid var(--line)}
+footer img{display:block;width:36px;height:auto;margin:0 auto 8px}
+.doc{display:flex;align-items:center;gap:8px;margin:8px 0;padding:10px 0;border-bottom:1px solid #edf1f5}
+.doc span{flex:1}
+.doc select{max-width:145px}
+textarea{width:100%;min-height:90px}
+#msg{white-space:pre-wrap;color:#37617e;font-size:13px}
+button:disabled{opacity:.5;cursor:wait}
+.topline{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:24px}
+.stat{background:white;border:1px solid var(--line);border-radius:16px;padding:22px;box-shadow:0 3px 12px #18344e08}
+.stat b{display:block;font-size:36px;margin:8px 0;color:var(--blue)}
+.stat:nth-child(2) b{color:#a36b17}
+.stat:nth-child(3) b{color:#26794f}
+.stat span{color:#58728a}
+.stat svg{width:24px;height:24px;stroke:var(--accent);fill:none;stroke-width:1.7}
+.profile{position:relative}
+.profile summary{cursor:pointer;list-style:none;border:1px solid #ffffff55;border-radius:30px;padding:9px 14px;white-space:nowrap;display:flex;align-items:center;gap:9px}
+.profile summary::-webkit-details-marker{display:none}
+.avatar{background:#ffffff20;border-radius:50%;width:30px;height:30px;display:grid;place-items:center;font-weight:bold}
+.profile-menu{position:absolute;right:0;top:58px;background:white;padding:12px;border-radius:12px;box-shadow:0 8px 30px #0003;z-index:10;white-space:nowrap}
+.empty{text-align:center;padding:45px 15px;color:#58728a}
+.empty strong{display:block;color:var(--text);margin:12px}
+.empty svg{width:48px;height:48px;stroke:#8ca7be;fill:none;stroke-width:1.5}
+#auth{max-width:440px;margin:60px auto;padding:32px}
+#auth .row{display:grid}
+#auth h2{text-align:center}
+#auth p{text-align:center}
+#authmsg{color:#a13c3c}
+#create input,#create select{width:100%}
+.tag{display:inline-block;background:#eaf2fa;color:#174a75;border-radius:20px;padding:5px 12px;font-size:12px;font-weight:600}
+@media(max-width:600px){
+main{padding:18px 12px}
+header{padding:16px}
+h1{font-size:19px}
+.stats{gap:7px}
+.stat{padding:12px}
+.stat b{font-size:27px}
+.stat span{font-size:12px}
+nav{gap:6px}
+nav button{flex:1;padding:10px}
+.panel,article{padding:16px}
+.profile summary{padding:7px}
+}
+</style>
+</head>
+<body>
+<header>
+<div>
+<h1>Gestión de Seguros</h1>
+<small>Seguros Monterrey · Panel administrativo</small>
+</div>
+<details class="profile" id="profile" hidden>
+<summary><span class="avatar">M</span> MARA ▾</summary>
+<div class="profile-menu">
+<button class="alt" id="logout">Cerrar sesión</button>
+</div>
+</details>
+</header>
+<main>
+<div id="auth" class="panel">
+<h2>Bienvenida</h2>
+<p><small>Acceso privado al panel administrativo</small></p>
+<form id="loginform" class="row">
+<label>Usuario</label>
+<input id="email" type="text" value="MARA" autocomplete="username" required>
+<label>Contraseña</label>
+<input id="pass" type="password" placeholder="Tu contraseña" autocomplete="current-password" required>
+<button id="login">Iniciar sesión</button>
+</form>
+<p id="authmsg"></p>
+</div>
+<div id="app" hidden>
+<div class="topline">
+<div>
+<h2 style="margin:0">Resumen de trámites</h2>
+<small>Organiza tus expedientes y pendientes</small>
+</div>
+<button data-tab="new">+ Nuevo trámite</button>
+</div>
+<div class="stats" id="stats"></div>
+<nav>
+<button data-tab="active">Activos</button>
+<button data-tab="catalog">Catálogo</button>
+<button data-tab="history">Historial</button>
+</nav>
+<div id="msg" role="status"></div>
+<section id="view"></section>
+</div>
+</main>
+<footer>
+<img src="./buho.png" onerror="this.style.display='none'" alt="Sello MARA Consultoría">
+Desarrollado por MARA Consultoría © 2026
+</footer>
+<script type="module">
+import {initializeApp} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js';
+import {getAuth,signInWithEmailAndPassword,onAuthStateChanged,signOut} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js';
+import {getFirestore,doc,onSnapshot,runTransaction} from 'https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js';
+
+const firebaseConfig={
+apiKey:"AIzaSyDeKEH_yZ5Heo3bEVv3qnJK5CCd_7w0930",
+authDomain:"mara-seguros.firebaseapp.com",
+projectId:"mara-seguros",
+storageBucket:"mara-seguros.firebasestorage.app",
+messagingSenderId:"18691028743",
+appId:"1:18691028743:web:576342ae6c5dcaabbf77a2"
+};
+
+const $=id=>document.getElementById(id);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid=()=>crypto.randomUUID();
+const initial=()=>({
+types:['Reembolso','Programación de cirugía','Inclusión de asegurado','Cambio de contratante','Cancelación','Descobro','Corrección de datos','Rehabilitación de póliza'].map(n=>({id:uid(),n,docs:[]})),
+agents:['Gina','Liz'],
+cases:[]
+});
+
+let data=initial(),tab='active',ref,unsub,ready=false,filter='Todas',search='',editing=null;
+const states=['Recopilando documentos','Listo para enviar','Enviado','En aclaración','Concluido'];
+const opts=(arr,v)=>arr.map(x=>`<option ${x===v?'selected':''}>${esc(x)}</option>`).join('');
+let auth,db;
+
+function msg(t){$('msg').textContent=t}
+
+async function save(fn){
+if(!ready){msg('Esperando conexión.');return false}
+try{
+await runTransaction(db,async tx=>{
+let snap=await tx.get(ref);
+let d=snap.exists()?snap.data():structuredClone(data);
+fn(d);
+tx.set(ref,d);
+});
+msg('Cambios guardados');
+return true;
+}catch(e){
+msg('No se guardó: '+e.message);
+return false;
+}
+}
+
+try{
+const a=initializeApp(firebaseConfig);
+auth=getAuth(a);
+db=getFirestore(a);
+
+$('loginform').onsubmit=async e=>{
+e.preventDefault();
+$('login').disabled=true;
+$('authmsg').textContent='';
+try{
+if($('email').value.trim().toUpperCase()!=='MARA')throw new Error('Usuario incorrecto');
+await signInWithEmailAndPassword(auth,'maraconsultorias1@gmail.com',$('pass').value);
+$('pass').value='';
+}catch(e){
+$('authmsg').textContent='No fue posible iniciar sesión. Verifica tus datos.';
+}finally{
+$('login').disabled=false;
+}
+};
+
+$('logout').onclick=()=>signOut(auth);
+
+onAuthStateChanged(auth,u=>{
+if(unsub)unsub();
+ready=false;
+$('app').hidden=true;
+$('profile').hidden=true;
+$('profile').open=false;
+if(!u){
+data=initial();
+editing=null;
+tab='active';
+filter='Todas';
+search='';
+$('view').innerHTML='';
+$('auth').hidden=false;
+return;
+}
+if(u.uid!=='MNTbpdMQ3pPBjZLP7IbPtmgOajp1'){
+signOut(auth);
+return;
+}
+$('auth').hidden=true;
+$('app').hidden=false;
+$('profile').hidden=false;
+ref=doc(db,'users',u.uid);
+msg('Conectando...');
+unsub=onSnapshot(ref,s=>{
+if(s.exists())data=s.data();
+ready=true;
+if($('msg').textContent==='Conectando...')msg('');
+render();
+},e=>msg('Error de acceso: '+e.message));
+});
+}catch(e){
+$('authmsg').textContent='Error al conectar con Firebase.';
+}
+
+function pct(c){
+return c.docs.length?Math.round(c.docs.filter(d=>d.s!=='Pendiente').length/c.docs.length*100):0;
+}
+
+const folderIcon='<svg viewBox="0 0 24 24"><path d="M3 7h7l2 2h9v11H3z M3 7V4h7l2 3h7v2"/></svg>';
+const clockIcon='<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 6v6l4 2"/></svg>';
+const checkIcon='<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg>';
+
+function render(){
+let active=data.cases.filter(c=>c.state!=='Concluido'&&(filter==='Todas'||c.agent===filter));
+let complete=active.filter(c=>pct(c)===100).length;
+$('stats').innerHTML=`
+<div class="stat">${folderIcon}<b>${active.length}</b><span>Activos</span></div>
+<div class="stat">${clockIcon}<b>${active.length-complete}</b><span>Pendientes</span></div>
+<div class="stat">${checkIcon}<b>${complete}</b><span>Completos</span></div>`;
+
+document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('selected',b.dataset.tab===tab));
+let v=$('view');
+
+if(tab==='new'){
+if(v.querySelector('#create'))return;
+v.innerHTML=`
+<div class="panel">
+<h2>Nuevo trámite</h2>
+<form id="create">
+<label>Cliente o referencia interna</label>
+<input name="client" required placeholder="Nombre del cliente">
+<label>Póliza (opcional)</label>
+<input name="policy" placeholder="Número de póliza">
+<label>Asesora</label>
+<select name="agent">${opts(data.agents)}</select>
+<label>Tipo de trámite</label>
+<select name="type">${data.types.map(t=>`<option value="${t.id}">${esc(t.n)}</option>`).join('')}</select>
+<p><button>Crear expediente</button></p>
+</form>
+</div>`;
+v.querySelector('form').onsubmit=async e=>{
+e.preventDefault();
+let f=Object.fromEntries(new FormData(e.target));
+let t=data.types.find(t=>t.id===f.type);
+if(!t)return;
+let id=uid();
+let ok=await save(d=>d.cases.push({...f,id,title:t.n,state:states[0],docs:t.docs.map(x=>({...x,s:'Pendiente'})),note:'',date:new Date().toISOString()}));
+if(ok){
+tab='active';
+filter='Todas';
+search='';
+editing=id;
+render();
+}
+};
+return;
+}
+
+if(tab==='catalog'){
+v.innerHTML=`
+<div class="panel">
+<h2>Catálogo de trámites</h2>
+<p><small>Los requisitos que agregues aquí estarán disponibles en futuros expedientes.</small></p>
+<div class="row">
+<input id="typename" placeholder="Nuevo tipo de trámite">
+<button data-act="typeadd">Agregar trámite</button>
+</div>
+<p class="row">
+<input id="agentname" placeholder="Nueva asesora">
+<button class="alt" data-act="agentadd">Agregar asesora</button>
+</p>
+</div>`+
+data.types.map(t=>`
+<article>
+<div class="topline">
+<h3>${esc(t.n)}</h3>
+<span class="tag">${t.docs.length} requisitos</span>
+</div>
+${t.docs.map(d=>`
+<div class="doc">
+<span>${esc(d.n)}</span>
+<button class="alt" data-act="rename" data-t="${t.id}" data-d="${d.id}">Editar</button>
+<button class="alt" data-act="remove" data-t="${t.id}" data-d="${d.id}">Quitar</button>
+</div>`).join('')}
+<p><button data-act="docadd" data-t="${t.id}">+ Requisito</button></p>
+</article>`).join('');
+return;
+}
+
+let cases=data.cases.filter(c=>(tab==='history')===(c.state==='Concluido')&&(filter==='Todas'||c.agent===filter)&&`${c.client} ${c.policy} ${c.title}`.toLowerCase().includes(search.toLowerCase()));
+
+v.innerHTML=`
+<div class="panel">
+<div class="topline">
+<h2>${tab==='history'?'Historial':'Trámites activos'}</h2>
+<span class="tag">${cases.length} expedientes</span>
+</div>
+<div class="row">
+<select id="filter">${opts(['Todas',...data.agents],filter)}</select>
+<input id="search" placeholder="Buscar cliente o póliza" value="${esc(search)}">
+<button class="alt" id="searchbtn">Buscar</button>
+</div>
+</div>`+
+cases.map(c=>`
+<article>
+<div class="topline">
+<h3>${esc(c.title)}</h3>
+<span class="tag">${esc(c.agent)}</span>
+</div>
+<p><strong>${esc(c.client)}</strong></p>
+<small>${esc(c.policy)}</small>
+<div class="topline" style="margin-top:12px">
+<small>${esc(c.state)}</small>
+<strong>${pct(c)}%</strong>
+</div>
+<progress max="100" value="${pct(c)}"></progress>
+<button class="alt" data-act="open" data-c="${c.id}">${editing===c.id?'Cerrar expediente':'Abrir expediente'}</button>
+${editing===c.id?`
+<label>Estado</label>
+<select data-state="${c.id}">${opts(states,c.state)}</select>
+<h3 style="margin-top:22px">Documentación requerida</h3>
+${c.docs.length?'':'<p><small>Aún no hay requisitos registrados.</small></p>'}
+${c.docs.map(d=>`
+<div class="doc">
+<span>${esc(d.n)}</span>
+<select data-case="${c.id}" data-doc="${d.id}" style="color:${d.s==='Recibido'?'#26794f':d.s==='Pendiente'?'#a36b17':'#58728a'}">
+${opts(['Pendiente','Recibido','No aplica'],d.s)}
+</select>
+</div>`).join('')}
+<div class="row" style="margin-top:16px">
+<button data-act="extra" data-c="${c.id}">+ Requisito</button>
+<button class="alt" data-act="copy" data-c="${c.id}">Copiar pendientes</button>
+</div>
+<label>Observaciones</label>
+<textarea id="note-${c.id}">${esc(c.note)}</textarea>
+<button data-act="note" data-c="${c.id}">Guardar nota</button>`:''}
+</article>`).join('');
+
+if(!cases.length)v.insertAdjacentHTML('beforeend',`
+<div class="panel empty">
+${folderIcon}
+<strong>${tab==='history'?'No hay trámites concluidos':'No hay trámites activos'}</strong>
+<span>${tab==='history'?'Aquí aparecerán los expedientes concluidos.':'Registra un nuevo trámite o cambia los filtros.'}</span>
+</div>`);
+
+$('filter').onchange=e=>{filter=e.target.value;render()};
+$('searchbtn').onclick=()=>{search=$('search').value;render()};
+$('search').onkeydown=e=>{if(e.key==='Enter'){search=e.target.value;render()}};
+}
+
+$('app').addEventListener('change',async e=>{
+let x=e.target;
+if(x.dataset.state){
+let c=data.cases.find(c=>c.id===x.dataset.state);
+if(x.value==='Listo para enviar'&&pct(c)!==100){
+msg('Aún faltan requisitos o el catálogo está vacío.');
+render();
+return;
+}
+let value=x.value;
+await save(d=>d.cases.find(c=>c.id===x.dataset.state).state=value);
+}
+if(x.dataset.doc){
+let value=x.value;
+await save(d=>{
+let c=d.cases.find(c=>c.id===x.dataset.case);
+c.docs.find(y=>y.id===x.dataset.doc).s=value;
+if(c.state==='Listo para enviar'&&pct(c)!==100)c.state=states[0];
+});
+}
+});
+
+$('app').addEventListener('click',async e=>{
+let b=e.target.closest('button');
+if(!b)return;
+
+if(b.dataset.tab){
+tab=b.dataset.tab;
+editing=null;
+$('view').innerHTML='';
+render();
+return;
+}
+
+let {act,t,d,c}=b.dataset;
+if(!act)return;
+let cs=data.cases.find(x=>x.id===c);
+
+if(act==='open'){
+editing=editing===c?null:c;
+render();
+}
+
+if(act==='typeadd'||act==='agentadd'){
+let n=$(act==='typeadd'?'typename':'agentname').value.trim();
+if(!n)return;
+await save(x=>{
+if(act==='typeadd'){
+if(!x.types.some(y=>y.n.toLowerCase()===n.toLowerCase()))x.types.push({id:uid(),n,docs:[]});
+}else if(!x.agents.includes(n)){
+x.agents.push(n);
+}
+});
+}
+
+if(act==='docadd'||act==='extra'){
+let n=prompt('Nombre del requisito');
+if(!n?.trim())return;
+let item={id:uid(),n:n.trim()};
+let permanent=act==='docadd'||confirm('¿Agregar también al catálogo para futuros trámites?');
+await save(x=>{
+if(permanent){
+let type=x.types.find(y=>y.id===(t||cs.type));
+if(type&&!type.docs.some(y=>y.n.toLowerCase()===item.n.toLowerCase()))type.docs.push(item);
+}
+if(cs){
+let target=x.cases.find(y=>y.id===c);
+if(!target.docs.some(y=>y.n.toLowerCase()===item.n.toLowerCase())){
+target.docs.push({...item,s:'Pendiente'});
+if(target.state==='Listo para enviar')target.state=states[0];
+}
+}
+});
+}
+
+if(act==='rename'){
+let n=prompt('Nuevo nombre',data.types.find(x=>x.id===t).docs.find(x=>x.id===d).n);
+if(n?.trim())await save(x=>x.types.find(y=>y.id===t).docs.find(y=>y.id===d).n=n.trim());
+}
+
+if(act==='remove'&&confirm('¿Quitar este requisito de futuros trámites?')){
+await save(x=>{
+let y=x.types.find(y=>y.id===t);
+y.docs=y.docs.filter(z=>z.id!==d);
+});
+}
+
+if(act==='note'){
+let n=$('note-'+c).value;
+await save(x=>x.cases.find(y=>y.id===c).note=n);
+}
+
+if(act==='copy'){
+let p=cs.docs.filter(x=>x.s==='Pendiente').map(x=>'• '+x.n);
+let text='Hola, para continuar con tu trámite de '+cs.title+' necesitamos la siguiente documentación:\n\n'+(p.join('\n')||'Sin documentos pendientes registrados');
+try{
+await navigator.clipboard.writeText(text);
+msg('Lista de pendientes copiada');
+}catch{
+msg(text);
+}
+}
+});
+</script>
+</body>
+</html>
