@@ -1,4 +1,3 @@
-
 <!DOCTYPE html>
 <html lang="es">
 <head>
@@ -46,7 +45,7 @@ const templates=[['Reembolso por accidente',reDocs],['Reembolso por enfermedad',
 const tiles=[['payments','Mail Order','Verificar pagos'],['sign','Firmas pendientes','Confirmar documentos firmados'],['docs','Documentos pendientes','Completar requisitos'],['ready','Listos para ingresar','Preparar trámite'],['submitted','Trámites ingresados','Consultar respuesta SM'],['clarify','Aclaraciones','Atender requerimientos']];
 const tabs={all:'Todos los trámites',refund:'Reembolsos',folios:'Folios',invoices:'Facturas',catalog:'Catálogo',history:'Historial'};
 let role='',data={},tab='home',editing='',unsubs=[],ready=false,busy=false,queued=new Set(),sending=new Set(),filter='Todas',search='';
-const admin=()=>role==='MARA',closed=c=>['Aceptado','Aprobado','Rechazado','Concluido'].includes(c.state),pending=c=>(c.signatures||[]).filter(s=>!s.confirmed),complete=c=>c.docs.length?c.docs.every(r=>['Recibido','No aplica'].includes(r.s)):!!c.noDocs,find=(d,id)=>d.cases.find(c=>c.id===id),log=(c,text)=>c.log.push({date:now(),text}),change=(c,state)=>{c.state=state;c.stageDate=today();log(c,state)};
+const admin=()=>role==='MARA',closed=c=>['Aceptado','Aprobado','Rechazado','Concluido'].includes(c.state),pending=c=>(c.signatures||[]).filter(s=>!s.confirmed&&(admin()||s.sent)),complete=c=>c.docs.length?c.docs.every(r=>['Recibido','No aplica'].includes(r.s)):!!c.noDocs,find=(d,id)=>d.cases.find(c=>c.id===id),log=(c,text)=>c.log.push({date:now(),text}),change=(c,state)=>{c.state=state;c.stageDate=today();log(c,state)};
 function normalize(d){
 d.types??=[];d.agents??=['Gina','Liz'];d.cases??=[];d.payments??=[];d.invoices??=[];
 for(const[n,docs]of templates){if(!d.types.some(t=>eq(t.n,n)))d.types.push({id:'tipo-'+n,n,docs:docs.map((n,i)=>({id:'doc-'+i,n}))})}
@@ -95,7 +94,7 @@ if(p){p.status='Pagado';p.confirmed=date;p.confirmedBy=r;valid=true}
 }
 if(v.action==='firma'){
 for(const c of d.cases.filter(c=>eq(c.agent,r))){
-const a=c.signatures.find(a=>a.id===v.recordId&&!a.confirmed);
+const a=c.signatures.find(a=>a.id===v.recordId&&a.sent&&!a.confirmed);
 if(a){a.confirmed=date;a.by=r;log(c,'Firma confirmada por '+r+': '+a.n+' · '+date);valid=true;break}
 }
 }
@@ -212,11 +211,11 @@ if(await save(d=>d.cases.push(c))){filter='Todas';search='';$('search').value=''
 }
 }
 function checklist(c){
-return`<div class="row between"><strong>Checklist documental</strong><strong>${pct(c)}%</strong></div><progress max="100" value="${pct(c)}"></progress>${c.docs.map(d=>`<div class="doc"><label class="${d.s==='Recibido'?'done':''}"><input type="checkbox" data-case="${esc(c.id)}" data-doc="${esc(d.id)}" ${d.s==='Recibido'?'checked':''} ${!admin()||d.s==='No aplica'?'disabled':''}>${esc(d.n)}</label>${admin()?btn('na',c.id,'N/A',d.s==='No aplica'?'na':'alt',d.id):d.s==='No aplica'?'<span>No aplica</span>':''}</div>`).join('')||'<p>Sin requisitos registrados.</p>'}<p class="row">${admin()?btn('extra',c.id,'+ Requisito')+btn('copy',c.id,'Copiar documentos faltantes'):''}</p><small>${c.docs.filter(d=>d.s==='Pendiente').length} documentos pendientes</small>`
+return`<div class="row between"><strong>Checklist documental</strong><strong>${pct(c)}%</strong></div><progress max="100" value="${pct(c)}"></progress>${c.docs.map(d=>`<div class="doc"><label class="${d.s==='Recibido'?'done':''}"><input type="checkbox" data-case="${esc(c.id)}" data-doc="${esc(d.id)}" ${d.s==='Recibido'?'checked':''} ${!admin()||d.s==='No aplica'?'disabled':''}>${esc(d.n)}</label><label style="flex:0 0 auto;font-size:12px"><input type="checkbox" data-signreq="${esc(d.id)}" data-case="${esc(c.id)}" ${c.signatures.some(s=>s.docId===d.id)?'checked':''} ${!admin()||d.s==='No aplica'?'disabled':''}>Requiere firma</label>${admin()?btn('na',c.id,'N/A',d.s==='No aplica'?'na':'alt',d.id):d.s==='No aplica'?'<span>No aplica</span>':''}</div>`).join('')||'<p>Sin requisitos registrados.</p>'}<p class="row">${admin()?btn('extra',c.id,'+ Requisito')+btn('copy',c.id,'Copiar documentos faltantes'):''}</p><small>${c.docs.filter(d=>d.s==='Pendiente').length} documentos pendientes</small>`
 }
 function signatures(c,onlyPending=false){
 const a=onlyPending?pending(c):c.signatures;
-return`<div class="section"><div class="row between"><h3>Firmas · ${pending(c).filter(s=>!queued.has(s.id)).length} pendientes</h3>${admin()?btn('signnew',c.id,'+ Envío a firma',''):''}</div>${a.map(s=>`<div class="doc"><span><strong>${esc(s.n)}</strong><br><small>Enviado: ${esc(s.sent)} · ${s.confirmed?'Recibido: '+esc(s.confirmed)+' '+esc(s.by||''):days(s.sent)+' días pendiente'}</small></span>${s.confirmed?'<span class="success">Recibido</span>':queued.has(s.id)?'<span class="success">Confirmado, por sincronizar</span>':btn('signed',s.id,'Confirmar firma','green')}</div>`).join('')||'<p>Sin firmas registradas.</p>'}</div>`
+return`<div class="section"><div class="row between"><h3>Firmas · ${pending(c).filter(s=>!queued.has(s.id)).length} pendientes</h3><small>${pending(c).filter(s=>!s.sent).length} por enviar · ${pending(c).filter(s=>s.sent&&!queued.has(s.id)).length} por recibir</small></div>${a.map(s=>`<div class="doc"><span><strong>${esc(s.n)}</strong><br><small>${!s.sent?'Pendiente de envío':'Enviado: '+esc(s.sent)} · ${s.confirmed?'Recibido: '+esc(s.confirmed)+' '+esc(s.by||''):s.sent?days(s.sent)+' días pendiente':''}</small></span>${!s.sent?(admin()?btn('signsend',c.id,'Registrar envío','',s.id):'<span>Pendiente de envío</span>'):s.confirmed?'<span class="success">Recibido</span>':queued.has(s.id)?'<span class="success">Confirmado, por sincronizar</span>':btn('signed',s.id,'Confirmar firma','green')}</div>`).join('')||'<p>Sin firmas registradas.</p>'}</div>`
 }
 function refundPanel(c,full=false){
 const r=refundSummary(c);
@@ -226,7 +225,7 @@ function actions(c){
 if(!admin())return`<p>Estado: <strong>${esc(c.state)}</strong></p>`;
 const g=group(c),id=c.id;
 if(g==='docs')return checklist(c)+`<p>${btn('nodocs',id,'Trámite sin requisitos')}</p>`;
-if(g==='ready')return`<p class="success">Documentación completa.</p><div class="row">${btn('signnew',id,'Enviado a firma')}${pending(c).length?'':btn('direct',id,'Ingresado a SM','green')}${btn('open',id,'Revisar checklist')}</div>`;
+if(g==='ready')return`<p class="success">Documentación completa.</p><div class="row">${btn('open',id,'Gestionar firmas')}${pending(c).length?'':btn('direct',id,'Ingresado a SM','green')}${btn('open',id,'Revisar checklist')}</div>`;
 if(g==='submitted')return`<p>Ingresado: ${esc(c.lastSent||c.sent||'Sin fecha')} · Folio: <strong>${esc(c.folios.at(-1)?.n||'Sin folio')}</strong></p><div class="row">${btn('folioadd',id,'+ Folio')}${btn('approved',id,'Aprobado','green')}${btn('clarification',id,'Solicitaron aclaración','')}${btn('rejected',id,'Rechazado','danger')}</div>`;
 if(g==='clarify')return`<p class="warning">${esc(c.clarification||'Requerimiento pendiente')}</p><div class="row">${btn('resend',id,'Aclaración enviada a SM','green')}${btn('extra',id,'Agregar documento')}</div>`;
 return`<p>${esc(c.state)} · ${esc(c.closedDate||'')}</p>${btn('reopen',id,'Reabrir trámite')}`
@@ -271,7 +270,7 @@ async function copy(s){try{await navigator.clipboard.writeText(s);msg('Informaci
 $('filter').onchange=e=>{filter=e.target.value;render()};
 $('search').oninput=e=>{search=e.target.value;render()};
 $('app').addEventListener('change',async e=>{
-const x=e.target;if(!admin()||!x.dataset.doc)return;
+const x=e.target;if(!admin())return;if(x.dataset.signreq){const checked=x.checked;const ok=await move(x.dataset.case,c=>{const d=c.docs.find(y=>y.id===x.dataset.signreq);if(!d||d.s==='No aplica')throw Error('Requisito no disponible');const a=c.signatures.find(s=>s.docId===d.id);if(checked&&!a){c.signatures.push({id:uid(),docId:d.id,n:d.n,sent:'',confirmed:'',by:''});log(c,'Requiere firma: '+d.n)}else if(!checked&&a){if(a.sent||a.confirmed)throw Error('No se puede quitar una firma ya enviada');c.signatures=c.signatures.filter(s=>s.id!==a.id);log(c,'Ya no requiere firma: '+d.n)}});if(!ok)render();return}if(!x.dataset.doc)return;
 if(!await move(x.dataset.case,c=>updateDoc(c,c.docs.find(y=>y.id===x.dataset.doc),x.checked?'Recibido':'Pendiente')))render()
 });
 $('app').addEventListener('click',async e=>{
@@ -286,7 +285,7 @@ if(!confirm(act==='paid'?'¿Confirmas que el cliente realizó el pago?':'¿Confi
 if(!admin()){await confirmAdvisor(act==='paid'?'pago':'firma',id);return}
 await save(d=>{
 if(act==='paid'){const p=d.payments.find(p=>p.id===id&&p.status==='Pendiente');if(p){p.status='Pagado';p.confirmed=today();p.confirmedBy=role}}
-else for(const c of d.cases){const s=c.signatures.find(s=>s.id===id&&!s.confirmed);if(s){s.confirmed=today();s.by=role;log(c,'Firma recibida: '+s.n);break}}
+else for(const c of d.cases){const s=c.signatures.find(s=>s.id===id&&s.sent&&!s.confirmed);if(s){s.confirmed=today();s.by=role;log(c,'Firma recibida: '+s.n);break}}
 });return
 }
 if(!admin())return;
@@ -305,10 +304,10 @@ if(['paynew','paycase','payedit'].includes(act)){payForm(act==='payedit'?p:{},ac
 if(act==='payreject'){if(confirm('¿Confirmas que el pago fue rechazado?'))await save(d=>{const p=d.payments.find(p=>p.id===id);p.status='Rechazado';p.confirmed=today()});return}
 if(act==='invnew'||act==='invedit'){eventForm(null,act==='invedit'?data.invoices.find(x=>x.id===id):{},true);return}
 if(!c)return;
-if(act==='signnew'){
+if(act==='signsend'){modal('Registrar envío a firma',field('sent','Fecha de envío',today(),'date'),f=>f.sent?move(id,a=>{const s=a.signatures.find(s=>s.id===sub);if(!s||s.sent)throw Error('Firma no disponible');s.sent=f.sent;log(a,'Enviado a firma: '+s.n)}):false);return}if(act==='signnew'){
 modal('Documento enviado a firma',field('n','Nombre del documento')+field('sent','Fecha de envío',today(),'date'),f=>f.n.trim()&&f.sent?move(id,a=>{a.signatures.push({...f,id:uid(),confirmed:'',by:''});log(a,'Enviado a firma: '+f.n)}):false);return
 }
-if(act==='na'){await move(id,a=>{const r=a.docs.find(r=>r.id===sub);updateDoc(a,r,r.s==='No aplica'?'Pendiente':'No aplica')});return}
+if(act==='na'){await move(id,a=>{const r=a.docs.find(r=>r.id===sub);if(r.s!=='No aplica'&&a.signatures.some(s=>s.docId===r.id&&!s.confirmed))throw Error('Quita primero la firma pendiente o confirma su recepción');updateDoc(a,r,r.s==='No aplica'?'Pendiente':'No aplica')});return}
 if(act==='extra'){
 const n=prompt('Nombre del requisito');if(!n?.trim())return;const permanent=confirm('¿Guardar también en el catálogo para futuros trámites?');
 await save(d=>{const a=find(d,id),r={id:uid(),n:n.trim()};if(!a.docs.some(x=>eq(x.n,r.n))){a.docs.push({...r,s:'Pendiente'});a.noDocs=false;if(a.state==='Documentación completa')change(a,'Recopilando documentos');log(a,'Requisito agregado: '+r.n)}if(permanent){const t=d.types.find(t=>t.id===a.type);if(t&&!t.docs.some(x=>eq(x.n,r.n)))t.docs.push(r)}});return
